@@ -28,9 +28,8 @@ local BOSSES = {
 	Warden = true, ["Chief Warden"] = true, Swan = true,
 }
 
--- UNKNOWN: names under PlayerGui leading to the frame that is Visible only while a quest
--- is active, e.g. {"ScreenGuiName", "FrameName"}. nil = unset.
-local QUEST_PANEL: {string}? = nil
+-- From your console log (14:37:44): PlayerGui.Main.Quest appears when a quest is accepted
+local QUEST_PANEL: {string}? = {"Main", "Quest"}
 
 local function questActive(): boolean?
 	if not QUEST_PANEL then return nil end
@@ -159,7 +158,6 @@ function Farm.start(onError)
 
 	task.spawn(function()
 		local last
-		local killed = false
 		while run == me do
 			local _, _, root = alive()
 			if not root then
@@ -168,12 +166,12 @@ function Farm.start(onError)
 			end
 			local pick = choose(level.Value, root.Position)
 			local active = questActive()
-			-- Panel unset: ask again after every kill
-			if pick ~= last or active == false or (active == nil and killed) then
+			-- Panel unset: only ask when the target quest changes, so progress is never reset
+			if pick ~= last or active == false then
 				local ok = pcall(function()
 					quest:InvokeServer("StartQuest", {Number = pick[4], Table = pick[1]})
 				end)
-				if ok then last, killed = pick, false end
+				if ok then last = pick end
 				task.wait(0.5)
 			end
 			local _, _, now = alive()
@@ -187,7 +185,6 @@ function Farm.start(onError)
 				if tool and tool:IsA("Tool") then pcall(tool.Activate, tool) end
 				task.wait(0.1)
 			end
-			if npc and not living(npc) then killed = true end
 			task.wait(0.3)
 		end
 	end)
