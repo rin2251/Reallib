@@ -32,7 +32,7 @@ local function shape(class: string, parent: Instance, size: UDim2, pos: UDim2, c
 		strip(UDim2.new(0, 0, 1, -cut + i), UDim2.new(1, -(i + 1), 0, 1))
 	end
 	local function paint(c: Color3)
-		for _, f in parts do f.BackgroundColor3 = c end
+		for _, f in parts do TweenService:Create(f, TweenInfo.new(0.2), {BackgroundColor3 = c}):Play() end
 	end
 	return holder, paint
 end
@@ -49,8 +49,12 @@ local function isPress(i: InputObject)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 end
 
-function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.KeyCode?}?)
+function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.KeyCode?,
+	Theme: any?, OpenText: string?, Logo: string?}?)
 	local o: any = opts or {}
+	-- Theme: Color3 or {r, g, b}; replaces every white in the UI
+	local t = o.Theme
+	Theme.Light = if typeof(t) == "Color3" then t elseif t then Color3.fromRGB(t[1], t[2], t[3]) else Color3.new(1, 1, 1)
 	local connections: {RBXScriptConnection} = {}
 	local function connect(signal: any, fn: any)
 		table.insert(connections, signal:Connect(fn))
@@ -59,16 +63,25 @@ function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.K
 	local gui = new("ScreenGui", {Name = "WrenchUI", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling},
 		o.Parent or Players.LocalPlayer:WaitForChild("PlayerGui"))
 
-	local openBtn = shape("TextButton", gui, UDim2.fromOffset(140, 48), UDim2.new(0.5, -70, 0, 12), Theme.Bg, 12)
-	local openText = text(openBtn, "CLOSE", Theme.Light)
+	local openText = o.OpenText or "OPEN"
+	local openBtn = shape("TextButton", gui, UDim2.fromOffset(150, 44), UDim2.new(0.5, -75, 0, 12), Theme.Bg, 11)
+	local hasLogo = o.Logo ~= nil and o.Logo ~= ""
+	if hasLogo then
+		new("ImageLabel", {Image = o.Logo, BackgroundTransparency = 1, ZIndex = 2, ScaleType = Enum.ScaleType.Fit,
+			Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(12, 7)}, openBtn)
+	end
+	text(openBtn, openText, Theme.Light, UDim2.new(1, if hasLogo then -54 else -16, 1, 0),
+		UDim2.fromOffset(if hasLogo then 46 else 8, 0))
 
-	local win = shape("Frame", gui, UDim2.fromOffset(660, 360), UDim2.fromScale(0.5, 0.55), Theme.Bg, 26)
+	local win = shape("Frame", gui, UDim2.fromOffset(540, 300), UDim2.fromScale(0.5, 0.55), Theme.Bg, 26)
 	win.AnchorPoint = Vector2.new(0.5, 0.5)
 	local scale = new("UIScale", {}, win)
 	local camera = workspace.CurrentCamera
+	local base, opened, anim = 1, true, 0
 	local function fit()
 		local v = camera.ViewportSize
-		scale.Scale = math.clamp(math.min(v.X / 690, v.Y / 440), 0.4, 1)
+		base = math.clamp(math.min(v.X / 600, v.Y / 380), 0.4, 1)
+		if opened then scale.Scale = base end
 	end
 	fit()
 	connect(camera:GetPropertyChangedSignal("ViewportSize"), fit)
@@ -77,10 +90,19 @@ function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.K
 	text(bar, o.Title or "WRENCH HUB", Theme.Light)
 
 	local function toggleWindow()
-		win.Visible = not win.Visible
-		openText.Text = if win.Visible then "CLOSE" else "OPEN"
+		opened = not opened
+		anim += 1
+		local me = anim
+		if opened then
+			if not win.Visible then scale.Scale = base * 0.8 end
+			win.Visible = true
+		end
+		local info = TweenInfo.new(0.25, Enum.EasingStyle.Quint, if opened then Enum.EasingDirection.Out else Enum.EasingDirection.In)
+		TweenService:Create(scale, info, {Scale = if opened then base else 0.01}):Play()
+		task.delay(0.25, function()
+			if me == anim and not opened then win.Visible = false end
+		end)
 	end
-	connect(openBtn.Activated, toggleWindow)
 	connect(UIS.InputBegan, function(i, processed)
 		if not processed and i.KeyCode == (o.ToggleKey or Enum.KeyCode.RightShift) then toggleWindow() end
 	end)
@@ -101,6 +123,24 @@ function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.K
 		if dragInput and (i == dragInput or i.UserInputType == dragInput.UserInputType) then drag, dragInput = nil, nil end
 	end)
 	connect(UIS.WindowFocusReleased, function() drag, dragInput = nil, nil end)
+	local moved = false
+	connect(openBtn.InputBegan, function(i)
+		if isPress(i) then
+			local from, start = i.Position, openBtn.Position
+			moved = false
+			startDrag(i, function(p)
+				local dx, dy = p.X - from.X, p.Y - from.Y
+				if math.abs(dx) + math.abs(dy) > 8 then moved = true end
+				if moved then
+					openBtn.Position = UDim2.new(start.X.Scale, start.X.Offset + dx, start.Y.Scale, start.Y.Offset + dy)
+				end
+			end)
+		end
+	end)
+	connect(openBtn.Activated, function()
+		if not moved then toggleWindow() end
+		moved = false
+	end)
 	connect(bar.InputBegan, function(i)
 		if isPress(i) then
 			local from, start = i.Position, win.Position
@@ -112,20 +152,20 @@ function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.K
 
 	local function scroller(pos: UDim2, size: UDim2, parent: Instance)
 		local s = new("ScrollingFrame", {Position = pos, Size = size, BackgroundTransparency = 1, BorderSizePixel = 0,
-			ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, parent)
+			ScrollBarThickness = 4, ScrollBarImageColor3 = Theme.Light, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, parent)
 		new("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, s)
 		return s
 	end
-	local tabList = scroller(UDim2.fromOffset(16, 44), UDim2.new(0, 154, 1, -60), win)
+	local tabList = scroller(UDim2.fromOffset(16, 44), UDim2.new(0, 124, 1, -56), win)
 
 	local window: any = {}
 	local pages: {any} = {}
 
 	function window:Tab(name: string)
-		local button, paint = shape("TextButton", tabList, UDim2.new(1, -4, 0, 64), UDim2.new(), Theme.Panel, 16)
+		local button, paint = shape("TextButton", tabList, UDim2.new(1, -8, 0, 46), UDim2.new(), Theme.Bg, 12)
 		local label = text(button, name, Theme.Light)
-		label.TextSize = 20
-		local page = scroller(UDim2.fromOffset(184, 44), UDim2.new(1, -198, 1, -60), win)
+		label.TextSize = 16
+		local page = scroller(UDim2.fromOffset(150, 44), UDim2.new(1, -162, 1, -56), win)
 		local function select()
 			for _, p in pages do p.set(false) end
 			page.Visible = true
@@ -134,7 +174,7 @@ function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.K
 		end
 		table.insert(pages, {set = function(_: boolean)
 			page.Visible = false
-			paint(Theme.Panel)
+			paint(Theme.Bg)
 			label.TextColor3 = Theme.Light
 		end})
 		connect(button.Activated, select)
@@ -217,6 +257,14 @@ function Library.new(opts: {Title: string?, Parent: Instance?, ToggleKey: Enum.K
 					local w = track.AbsoluteSize.X
 					if w > 0 then set(min + math.clamp((p.X - track.AbsolutePosition.X) / w, 0, 1) * (max - min)) end
 				end
+				page.ScrollingEnabled = false
+				local ended: RBXScriptConnection
+				ended = i:GetPropertyChangedSignal("UserInputState"):Connect(function()
+					if i.UserInputState == Enum.UserInputState.End or i.UserInputState == Enum.UserInputState.Cancel then
+						page.ScrollingEnabled = true
+						ended:Disconnect()
+					end
+				end)
 				move(i.Position)
 				startDrag(i, move)
 			end)
