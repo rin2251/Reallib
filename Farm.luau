@@ -22,6 +22,26 @@ local QUESTS = {
 	{"ColosseumQuest","Toga Warrior",250,1}, {"ColosseumQuest","Gladiator",275,2},
 }
 
+-- Boss list confirmed by you (spelled as in the quest table)
+local BOSSES = {
+	["The Gorilla King"] = true, Bobby = true, Yeti = true, ["Vice Admiral"] = true,
+	Warden = true, ["Chief Warden"] = true, Swan = true,
+}
+
+-- UNKNOWN: names under PlayerGui leading to the frame that is Visible only while a quest
+-- is active, e.g. {"ScreenGuiName", "FrameName"}. nil = unset.
+local QUEST_PANEL: {string}? = nil
+
+local function questActive(): boolean?
+	if not QUEST_PANEL then return nil end
+	local node: Instance? = PLR:FindFirstChild("PlayerGui")
+	for _, name in QUEST_PANEL do
+		node = node and node:FindFirstChild(name)
+	end
+	if node and node:IsA("GuiObject") then return node.Visible end
+	return nil
+end
+
 function Farm.weapons()
 	local list, seen = {}, {}
 	for _, box in {PLR.Character, PLR:FindFirstChild("Backpack")} do
@@ -67,6 +87,19 @@ local function nearest(name, from)
 		end
 	end
 	return best
+end
+
+-- Highest normal mob for the level, unless a higher boss is unlocked and alive
+local function choose(level, from)
+	local base = QUESTS[1]
+	for _, q in QUESTS do
+		if not BOSSES[q[2]] and level >= q[3] then base = q end
+	end
+	local pick = base
+	for _, q in QUESTS do
+		if BOSSES[q[2]] and level >= q[3] and q[3] > base[3] and nearest(q[2], from) then pick = q end
+	end
+	return pick
 end
 
 local function attack(ch, tool, root)
@@ -126,20 +159,25 @@ function Farm.start(onError)
 
 	task.spawn(function()
 		local last
+		local killed = false
 		while run == me do
-			local pick = QUESTS[1]
-			for _, q in QUESTS do
-				if level.Value >= q[3] then pick = q end
+			local _, _, root = alive()
+			if not root then
+				task.wait(0.3)
+				continue
 			end
-			if pick ~= last then
+			local pick = choose(level.Value, root.Position)
+			local active = questActive()
+			-- Panel unset: ask again after every kill
+			if pick ~= last or active == false or (active == nil and killed) then
 				local ok = pcall(function()
 					quest:InvokeServer("StartQuest", {Number = pick[4], Table = pick[1]})
 				end)
-				if ok then last = pick end
+				if ok then last, killed = pick, false end
 				task.wait(0.5)
 			end
-			local _, _, root = alive()
-			local npc = root and nearest(pick[2], root.Position)
+			local _, _, now = alive()
+			local npc = now and nearest(pick[2], now.Position)
 			while run == me and npc and npc.Parent do
 				local ch, _, hrp = alive()
 				local part = living(npc)
@@ -149,6 +187,7 @@ function Farm.start(onError)
 				if tool and tool:IsA("Tool") then pcall(tool.Activate, tool) end
 				task.wait(0.1)
 			end
+			if npc and not living(npc) then killed = true end
 			task.wait(0.3)
 		end
 	end)
