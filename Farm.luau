@@ -129,8 +129,34 @@ local function attack(ch, tool, root)
 	if hit then hit:FireServer(prim, hits, {}, HIT) end
 end
 
+Farm.height = 8 -- studs above the target
+local target: Model? = nil
+local hovering = false
+
+local function hover(hum, root, part)
+	hovering = true
+	hum.PlatformStand = true -- stops the Humanoid from standing back up
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	-- -90 degrees on X points the character's front straight down
+	root.CFrame = CFrame.new(part.Position + Vector3.new(0, Farm.height, 0)) * CFrame.Angles(math.rad(-90), 0, 0)
+end
+
+local function release()
+	if not hovering then return end
+	hovering = false
+	local _, hum, root = alive()
+	if hum then
+		hum.PlatformStand = false
+		root.CFrame = CFrame.new(root.Position)
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
 function Farm.stop()
 	run += 1
+	target = nil
+	release()
 	if heartbeat then heartbeat:Disconnect(); heartbeat = nil end
 end
 
@@ -149,7 +175,10 @@ function Farm.start(onError)
 	local flip = false
 	heartbeat = RunService.Heartbeat:Connect(function()
 		local ch, hum, root = alive()
-		local tool = ch and selected(ch)
+		if not ch then return end
+		local part = target and living(target)
+		if part then hover(hum, root, part) else release() end
+		local tool = selected(ch)
 		if not tool then return end
 		flip = not flip
 		if flip then hum:UnequipTools() else hum:EquipTool(tool) end
@@ -177,14 +206,14 @@ function Farm.start(onError)
 			local _, _, now = alive()
 			local npc = now and nearest(pick[2], now.Position)
 			while run == me and npc and npc.Parent do
-				local ch, _, hrp = alive()
-				local part = living(npc)
-				if not ch or not part then break end
-				hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 8, 0))
+				local ch = alive()
+				if not ch or not living(npc) then break end
+				target = npc
 				local tool = ch:FindFirstChild(Farm.weapon)
 				if tool and tool:IsA("Tool") then pcall(tool.Activate, tool) end
 				task.wait(0.1)
 			end
+			if run == me then target = nil end
 			task.wait(0.3)
 		end
 	end)
